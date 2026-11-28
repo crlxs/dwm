@@ -207,6 +207,7 @@ static void resizeclient(Client *c, int x, int y, int w, int h);
 static void resizemouse(const Arg *arg);
 static void restack(Monitor *m);
 static void run(void);
+static void runreleasedkey(void);
 static void scan(void);
 static int sendevent(Client *c, Atom proto);
 static void sendmon(Client *c, Monitor *m);
@@ -261,10 +262,12 @@ static int vp;               /* vertical padding for bar */
 static int sp;               /* side padding for bar */
 static int (*xerrorxlib)(Display *, XErrorEvent *);
 static unsigned int numlockmask = 0;
+static int xkbevent;
 static struct {
 	const Key *binding;
 	unsigned int keycode;
 	Window window;
+	int released;
 } pendingkey;
 static void (*handler[LASTEvent]) (XEvent *) = {
 	[ButtonPress] = buttonpress,
@@ -598,7 +601,7 @@ void
 clipboard(const Arg *arg)
 {
 	const char *const *shortcuts = arg->v;
-	const char *command[] = { "xdotool", "key", "--clearmodifiers", NULL, NULL };
+	const char *command[] = { "xdotool", "key", NULL, NULL };
 	XClassHint hint = { NULL, NULL };
 	int terminal;
 
@@ -609,7 +612,7 @@ clipboard(const Arg *arg)
 		XFree(hint.res_class);
 	if (hint.res_name)
 		XFree(hint.res_name);
-	command[3] = shortcuts[terminal];
+	command[2] = shortcuts[terminal];
 	spawn(&(Arg){ .v = command });
 }
 
@@ -1100,6 +1103,7 @@ keypress(XEvent *e)
 				pendingkey.binding = &keys[i];
 				pendingkey.keycode = ev->keycode;
 				pendingkey.window = selmon->sel->win;
+				pendingkey.released = 0;
 			}
 		}
 }
@@ -1107,14 +1111,10 @@ keypress(XEvent *e)
 void
 keyrelease(XEvent *e)
 {
-	const Key *binding = pendingkey.binding;
-
-	if (!binding || pendingkey.keycode != e->xkey.keycode)
+	if (!pendingkey.binding || pendingkey.keycode != e->xkey.keycode)
 		return;
-	pendingkey.binding = NULL;
-	/* The grab has ended. Only act if the original client still has focus. */
-	if (selmon->sel && selmon->sel->win == pendingkey.window)
-		binding->func(&binding->arg);
+	pendingkey.released = 1;
+	runreleasedkey();
 }
 
 void
@@ -1500,12 +1500,38 @@ restack(Monitor *m)
 void
 run(void)
 {
-	XEvent ev;
+	XkbEvent ev;
 	/* main event loop */
 	XSync(dpy, False);
-	while (running && !XNextEvent(dpy, &ev))
-		if (handler[ev.type])
-			handler[ev.type](&ev); /* call handler */
+	while (running && !XNextEvent(dpy, &ev.core)) {
+		if (ev.type == xkbevent && ev.any.xkb_type == XkbStateNotify)
+			runreleasedkey();
+		else if ((unsigned int)ev.type < LENGTH(handler) && handler[ev.type])
+			handler[ev.type](&ev.core);
+	}
+}
+
+void
+runreleasedkey(void)
+{
+	const Key *binding = pendingkey.binding;
+	XkbStateRec state;
+
+	if (!binding || !pendingkey.released)
+		return;
+	if (!selmon->sel || selmon->sel->win != pendingkey.window
+	|| XkbGetState(dpy, XkbUseCoreKbd, &state) != Success) {
+		pendingkey.binding = NULL;
+		return;
+	}
+	/* Wait for Super to be released instead of clearing and restoring it. */
+	if (CLEANMASK(state.mods)) {
+		if (!xkbevent)
+			pendingkey.binding = NULL;
+		return;
+	}
+	pendingkey.binding = NULL;
+	binding->func(&binding->arg);
 }
 
 void
@@ -1744,6 +1770,11 @@ setup(void)
 	XSelectInput(dpy, root, wa.event_mask);
 	/* A held shortcut should only run on the physical key release. */
 	XkbSetDetectableAutoRepeat(dpy, True, NULL);
+	/* The modifier can be released after the passive key grab ends. */
+	if (!XkbQueryExtension(dpy, NULL, &xkbevent, NULL, NULL, NULL)
+	|| !XkbSelectEventDetails(dpy, XkbUseCoreKbd, XkbStateNotify,
+	                          XkbModifierStateMask, XkbModifierStateMask))
+		xkbevent = 0;
 	grabkeys();
 	focus(NULL);
 }
