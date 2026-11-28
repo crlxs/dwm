@@ -30,6 +30,7 @@
 #include <unistd.h>
 #include <sys/types.h>
 #include <sys/wait.h>
+#include <X11/XKBlib.h>
 #include <X11/cursorfont.h>
 #include <X11/keysym.h>
 #include <X11/Xatom.h>
@@ -107,6 +108,7 @@ typedef struct {
 	KeySym keysym;
 	void (*func)(const Arg *);
 	const Arg arg;
+	int onrelease;
 } Key;
 
 typedef struct {
@@ -161,6 +163,7 @@ static void checkotherwm(void);
 static void cleanup(void);
 static void cleanupmon(Monitor *mon);
 static void clientmessage(XEvent *e);
+static void clipboard(const Arg *arg);
 static void configure(Client *c);
 static void configurenotify(XEvent *e);
 static void configurerequest(XEvent *e);
@@ -185,6 +188,7 @@ static void grabbuttons(Client *c, int focused);
 static void grabkeys(void);
 static void incnmaster(const Arg *arg);
 static void keypress(XEvent *e);
+static void keyrelease(XEvent *e);
 static void killclient(const Arg *arg);
 static void manage(Window w, XWindowAttributes *wa);
 static void mappingnotify(XEvent *e);
@@ -257,6 +261,11 @@ static int vp;               /* vertical padding for bar */
 static int sp;               /* side padding for bar */
 static int (*xerrorxlib)(Display *, XErrorEvent *);
 static unsigned int numlockmask = 0;
+static struct {
+	const Key *binding;
+	unsigned int keycode;
+	Window window;
+} pendingkey;
 static void (*handler[LASTEvent]) (XEvent *) = {
 	[ButtonPress] = buttonpress,
 	[ClientMessage] = clientmessage,
@@ -267,6 +276,7 @@ static void (*handler[LASTEvent]) (XEvent *) = {
 	[Expose] = expose,
 	[FocusIn] = focusin,
 	[KeyPress] = keypress,
+	[KeyRelease] = keyrelease,
 	[MappingNotify] = mappingnotify,
 	[MapRequest] = maprequest,
 	[MotionNotify] = motionnotify,
@@ -582,6 +592,25 @@ clientmessage(XEvent *e)
 		if (c != selmon->sel && !c->isurgent)
 			seturgent(c, 1);
 	}
+}
+
+void
+clipboard(const Arg *arg)
+{
+	const char *const *shortcuts = arg->v;
+	const char *command[] = { "xdotool", "key", "--clearmodifiers", NULL, NULL };
+	XClassHint hint = { NULL, NULL };
+	int terminal;
+
+	XGetClassHint(dpy, selmon->sel->win, &hint);
+	terminal = (hint.res_class && strcmp(hint.res_class, "st-256color") == 0)
+	        || (hint.res_name && strcmp(hint.res_name, "st-256color") == 0);
+	if (hint.res_class)
+		XFree(hint.res_class);
+	if (hint.res_name)
+		XFree(hint.res_name);
+	command[3] = shortcuts[terminal];
+	spawn(&(Arg){ .v = command });
 }
 
 void
@@ -1064,8 +1093,28 @@ keypress(XEvent *e)
 	for (i = 0; i < LENGTH(keys); i++)
 		if (keysym == keys[i].keysym
 		&& CLEANMASK(keys[i].mod) == CLEANMASK(ev->state)
-		&& keys[i].func)
-			keys[i].func(&(keys[i].arg));
+		&& keys[i].func) {
+			if (!keys[i].onrelease) {
+				keys[i].func(&keys[i].arg);
+			} else if (!pendingkey.binding && selmon->sel) {
+				pendingkey.binding = &keys[i];
+				pendingkey.keycode = ev->keycode;
+				pendingkey.window = selmon->sel->win;
+			}
+		}
+}
+
+void
+keyrelease(XEvent *e)
+{
+	const Key *binding = pendingkey.binding;
+
+	if (!binding || pendingkey.keycode != e->xkey.keycode)
+		return;
+	pendingkey.binding = NULL;
+	/* The grab has ended. Only act if the original client still has focus. */
+	if (selmon->sel && selmon->sel->win == pendingkey.window)
+		binding->func(&binding->arg);
 }
 
 void
@@ -1693,6 +1742,8 @@ setup(void)
 		|LeaveWindowMask|StructureNotifyMask|PropertyChangeMask;
 	XChangeWindowAttributes(dpy, root, CWEventMask|CWCursor, &wa);
 	XSelectInput(dpy, root, wa.event_mask);
+	/* A held shortcut should only run on the physical key release. */
+	XkbSetDetectableAutoRepeat(dpy, True, NULL);
 	grabkeys();
 	focus(NULL);
 }
