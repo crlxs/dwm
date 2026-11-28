@@ -74,6 +74,9 @@ static const char *dmenucmd[] = { "dmenu_run", "-m", dmenumon, "-fn", dmenufont,
 static const char *termcmd[]  = { "st", NULL };
 static const char *browsercmd[] = { "chromium", "--incognito", NULL };
 static const char *scrot[] = {"scrot", "-s", NULL }; /*Scrot is a screen capture utility, with -s works similar to windows snipping tool*/
+/* Copy and paste shortcuts for GUI apps and st, respectively. */
+static const char *copykeys[]  = { "ctrl+c", "ctrl+shift+c" };
+static const char *pastekeys[] = { "ctrl+v", "ctrl+shift+v" };
 
 static const Key keys[] = {
 	/* modifier                     key        function        argument */
@@ -90,6 +93,8 @@ static const Key keys[] = {
 	{ MODKEY,                       XK_l,      setmfact,       {.f = +0.05} },
 	{ MODKEY,                       XK_Return, zoom,           {0} },
 	{ MODKEY,                       XK_Tab,    view,           {0} },
+	{ MODKEY,                       XK_c,      clipboard,      {.v = copykeys },  1 },
+	{ MODKEY,                       XK_v,      clipboard,      {.v = pastekeys }, 1 },
 	{ MODKEY|ShiftMask,             XK_c,      killclient,     {0} },
 	{ MODKEY,                       XK_t,      setlayout,      {.v = &layouts[0]} },
 	{ MODKEY,                       XK_f,      setlayout,      {.v = &layouts[1]} },
