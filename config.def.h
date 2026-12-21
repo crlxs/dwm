@@ -8,8 +8,8 @@ static const int showbar            = 1;        /* 0 means no bar */
 static const int topbar             = 1;        /* 0 means bottom bar */
 static const int vertpad = 8;	/* vertical padding of bar*/
 static const int sidepad = 8;	/* horizontal padding of bar*/
-static const double activeopacity   = 0.8f;     /* Window opacity when it's focused (0 <= opacity <= 1) */
-static const double inactiveopacity = 0.5f;     /* Window opacity when it's inactive (0 <= opacity <= 1) */
+static const double activeopacity   = 1.0f;     /* Window opacity when it's focused (0 <= opacity <= 1) */
+static const double inactiveopacity = 1.0f;     /* Window opacity when it's inactive (0 <= opacity <= 1) */
 static const char *fonts[] = { "Noto Sans Mono:pixelsize=14" };
 static const char dmenufont[] = "Noto Sans Mono:pixelsize=14";
 static const char col_gray1[] = "#181616";
@@ -38,9 +38,8 @@ static const Rule rules[] = {
 	 *	WM_CLASS(STRING) = instance, class
 	 *	WM_NAME(STRING) = title
 	 */
-	/* class      instance    title       tags mask     isfloating   focusopacity    unfocusopacity     monitor */
-	{ "Gimp",     NULL,       NULL,       0,            0,           1.0,            inactiveopacity,   -1 },
-	{ "Firefox",  NULL,       NULL,       0,            0,           activeopacity,  inactiveopacity,   -1 },
+	/* class          instance    title       tags mask     isfloating   focusopacity    unfocusopacity     monitor */
+	{ "st-256color",  NULL,       NULL,       0,            0,           0.8f,           0.5f,              -1 },
 };
 
 
